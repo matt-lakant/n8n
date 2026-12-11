@@ -1,0 +1,336 @@
+{
+  "name": "Support triage 3 - Weekly product digest",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "47 8 * * 1"
+            }
+          ]
+        }
+      },
+      "id": "d1",
+      "name": "Mondays 08:47",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c1",
+              "name": "windowDays",
+              "type": "number",
+              "value": 7
+            },
+            {
+              "id": "c2",
+              "name": "githubOwner",
+              "type": "string",
+              "value": "matt-lakant"
+            },
+            {
+              "id": "c3",
+              "name": "githubRepo",
+              "type": "string",
+              "value": "n8n"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d2",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        224,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://lakant.atlassian.net/rest/api/3/search/jql",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "jiraSoftwareCloudApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "jql",
+              "value": "=project = IDAD AND created >= -{{ $json.windowDays }}d ORDER BY created DESC"
+            },
+            {
+              "name": "fields",
+              "value": "summary,description,labels,created,status,customfield_10010"
+            },
+            {
+              "name": "maxResults",
+              "value": "100"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d3",
+      "name": "Tickets of the period",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        448,
+        0
+      ],
+      "credentials": {
+        "jiraSoftwareCloudApi": {
+          "name": "Jira SW Cloud account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Turn the Jira search result into one item: compact ticket list + counts from workflow 1's labels.\nconst res = $input.first().json;\nconst adf = n => !n ? '' : typeof n === 'string' ? n : n.type === 'text' ? n.text : (n.content || []).map(adf).join(n.type === 'paragraph' ? '\\n' : ' ');\nconst pick = (labels, prefix) => (labels.find(l => l.startsWith(prefix)) || '').slice(prefix.length) || 'untriaged';\nconst tickets = (res.issues || []).map(i => {\n  const l = i.fields.labels || [];\n  return {\n    key: i.key,\n    created: i.fields.created.slice(0, 10),\n    summary: i.fields.summary,\n    request_type: i.fields.customfield_10010?.requestType?.name || 'unknown',\n    status: i.fields.status?.name,\n    severity: pick(l, 'triage-'), area: pick(l, 'area-'), provider: pick(l, 'provider-'),\n    tier2: l.includes('tier2'), needs_review: l.includes('needs-human-review'), proactive: l.includes('proactive'),\n    description: adf(i.fields.description).slice(0, 400),\n  };\n});\nconst count = f => tickets.reduce((m, t) => (m[t[f]] = (m[t[f]] || 0) + 1, m), {});\nreturn [{ json: {\n  window_days: $('Config').first().json.windowDays,\n  total: tickets.length,\n  by_area: count('area'), by_severity: count('severity'), by_provider: count('provider'),\n  tier2: tickets.filter(t => t.tier2).length,\n  needs_review: tickets.filter(t => t.needs_review).length,\n  proactive: tickets.filter(t => t.proactive).length,\n  tickets,\n} }];"
+      },
+      "id": "d4",
+      "name": "Compact tickets",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "hasOutputParser": true,
+        "text": "=Counts: {{ JSON.stringify({ total: $json.total, by_area: $json.by_area, by_severity: $json.by_severity, by_provider: $json.by_provider, tier2: $json.tier2, needs_review: $json.needs_review, proactive: $json.proactive }) }}\n\nTickets:\n{{ JSON.stringify($json.tickets, null, 1) }}",
+        "messages": {
+          "messageValues": [
+            {
+              "message": "You are the support operations lead of lakant.io, an index data aggregation platform (providers FACI, FTSE, SOLA; delivery by files, REST API and MCP server).\nYou receive the tickets of the period with the labels set by the AI triage. Write the weekly digest for Product and Engineering.\nRules:\n- A pain point needs at least 2 tickets with the same underlying cause. Put single tickets under one_offs.\n- At most 5 pain points, ranked by customer impact (severity first, then count).\n- Ground every statement in the tickets; quote ticket keys; never invent volumes, clients or dates.\n- product_ask: one concrete change Product or Engineering could make so these tickets stop (a check, an alert, a fix, a doc page).\n- triage_quality: 1 to 3 sentences on where the AI triage looks wrong or uncertain (needs_review flags, severities that look off), or \"No issue seen.\"\n- summary: 2 sentences max."
+            }
+          ]
+        }
+      },
+      "id": "d5",
+      "name": "Find pain points",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [
+        896,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "claude-sonnet-5-5",
+          "mode": "list",
+          "cachedResultName": "Claude Sonnet 5.5"
+        },
+        "options": {
+          "temperature": 0
+        }
+      },
+      "id": "d6",
+      "name": "Claude",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.3,
+      "position": [
+        832,
+        224
+      ],
+      "credentials": {
+        "anthropicApi": {
+          "name": "Anthropic account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"summary\": {\n      \"type\": \"string\"\n    },\n    \"themes\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"title\": {\n            \"type\": \"string\"\n          },\n          \"area\": {\n            \"type\": \"string\"\n          },\n          \"ticket_keys\": {\n            \"type\": \"array\",\n            \"items\": {\n              \"type\": \"string\"\n            }\n          },\n          \"customer_impact\": {\n            \"type\": \"string\"\n          },\n          \"product_ask\": {\n            \"type\": \"string\"\n          }\n        },\n        \"required\": [\n          \"title\",\n          \"area\",\n          \"ticket_keys\",\n          \"customer_impact\",\n          \"product_ask\"\n        ]\n      }\n    },\n    \"one_offs\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"ticket_key\": {\n            \"type\": \"string\"\n          },\n          \"note\": {\n            \"type\": \"string\"\n          }\n        },\n        \"required\": [\n          \"ticket_key\",\n          \"note\"\n        ]\n      }\n    },\n    \"triage_quality\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"summary\",\n    \"themes\",\n    \"one_offs\",\n    \"triage_quality\"\n  ]\n}"
+      },
+      "id": "d7",
+      "name": "Digest schema",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.2,
+      "position": [
+        1040,
+        224
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Markdown body for the GitHub issue.\nconst s = $('Compact tickets').first().json;\nconst o = $json.output;\nconst link = k => `[${k}](https://lakant.atlassian.net/browse/${k})`;\nconst tbl = m => Object.entries(m).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(', ');\nconst lines = [\n  `**${s.total} tickets in the last ${s.window_days} days** (IDAD, lakant.io test queue).`,\n  '',\n  o.summary,\n  '',\n  '| Measure | Value |', '|---|---|',\n  `| By area | ${tbl(s.by_area)} |`,\n  `| By severity | ${tbl(s.by_severity)} |`,\n  `| By provider | ${tbl(s.by_provider)} |`,\n  `| Escalated to Tier 2 | ${s.tier2} of ${s.total} |`,\n  `| Flagged for human review | ${s.needs_review} |`,\n  `| Opened by the proactive check | ${s.proactive} |`,\n  '',\n  '## Recurring pain points',\n];\no.themes.forEach((t, i) => lines.push('',\n  `### ${i + 1}. ${t.title} (${t.ticket_keys.length} tickets, ${t.area})`,\n  `- Customer impact: ${t.customer_impact}`,\n  `- Ask for Product: ${t.product_ask}`,\n  `- Tickets: ${t.ticket_keys.map(link).join(', ')}`));\nif (o.one_offs.length) { lines.push('', '## One-offs'); o.one_offs.forEach(x => lines.push(`- ${link(x.ticket_key)}: ${x.note}`)); }\nlines.push('', '## Triage quality', o.triage_quality, '', '_Generated by n8n workflow \"Support triage 3 - Weekly product digest\". Test data, not client traffic._');\nconst monday = $now.setZone('Europe/Paris').startOf('week').toISODate();\nreturn [{ json: { title: `Support digest, week of ${monday}: ${s.total} tickets, ${o.themes.length} pain points`, body: lines.join('\\n') } }];"
+      },
+      "id": "d8",
+      "name": "Build digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "owner": {
+          "__rl": true,
+          "mode": "name",
+          "value": "={{ $('Config').first().json.githubOwner }}"
+        },
+        "repository": {
+          "__rl": true,
+          "mode": "name",
+          "value": "={{ $('Config').first().json.githubRepo }}"
+        },
+        "title": "={{ $json.title }}",
+        "body": "={{ $json.body }}",
+        "labels": [
+          {
+            "label": "product-feedback"
+          }
+        ],
+        "assignees": []
+      },
+      "id": "d9",
+      "name": "Post to GitHub",
+      "type": "n8n-nodes-base.github",
+      "typeVersion": 1.1,
+      "position": [
+        1424,
+        0
+      ],
+      "credentials": {
+        "githubOAuth2Api": {
+          "name": "GitHub account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "width": 600,
+        "height": 288,
+        "content": "## Workflow 3: weekly product digest\nEvery Monday at 08:47 (Paris): read the IDAD tickets of the last 7 days with the labels set by workflow 1, let Claude group them into recurring pain points (2+ tickets with the same cause), and post the digest as a GitHub issue labelled `product-feedback`.\n- Counts come from the labels, not from the model.\n- Every pain point lists its tickets and one concrete ask for Product.\n- Also reports where the AI triage looks wrong, to tune workflow 1.\nChange the window or the target repo in **Config**."
+      },
+      "id": "d10",
+      "name": "Read me",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -64,
+        -352
+      ]
+    }
+  ],
+  "connections": {
+    "Mondays 08:47": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Tickets of the period",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tickets of the period": {
+      "main": [
+        [
+          {
+            "node": "Compact tickets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compact tickets": {
+      "main": [
+        [
+          {
+            "node": "Find pain points",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Find pain points",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Digest schema": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Find pain points",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find pain points": {
+      "main": [
+        [
+          {
+            "node": "Build digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build digest": {
+      "main": [
+        [
+          {
+            "node": "Post to GitHub",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Paris",
+    "binaryMode": "separate"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

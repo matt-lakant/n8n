@@ -18,3 +18,11 @@ To tune: IDAD-143 should be sev2 (two users blocked). The repro pack of IDAD-140
 - Run 1: 2 of 5 indices failed a check. Opened IDAD-144 (late series, FCI EMERGING 800) and IDAD-145 (weights sum 100.02%, FCI EUROPE 300 EUR PR), both labelled `proactive` plus their dedup label.
 - Workflow 1 triaged both on creation: sev2, Tier 2, provider FACI, confidence 0.88 and 0.86, internal comments with a repro pack.
 - Run 2, 30 seconds later: the same 2 failures found the open tickets and went to "Already tracked". No duplicate opened.
+
+## 2026-12-11: workflow 3, run 1 (7-day window)
+
+- Read 6 IDAD tickets (IDAD-140 to 145). Counts from labels: sev2 4, sev3 1, sev4 1; FACI 4; 5 of 6 escalated to Tier 2; 1 flagged for review; 2 opened by the proactive check.
+- 2 pain points: FACI weights not summing to 100% (IDAD-145, IDAD-141) and FACI series delivered late (IDAD-144, IDAD-140). One-offs: IDAD-143, IDAD-142.
+- Asks for Product pointed at two gaps in workflow 2's feed: FCI EMU 50 and FCI USA 500 are not checked.
+- Triage-quality note flagged the severity of IDAD-143 as uncertain, as in the workflow 1 review.
+- Posted as issue #1 in this repo, label `product-feedback`.
