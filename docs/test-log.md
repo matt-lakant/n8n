@@ -1,0 +1,14 @@
+# Test log
+
+## 2026-12-11: workflow 1, run 1 (Claude Sonnet 5.5, temperature 0)
+
+Four [TEST] tickets created through the service desk API, modelled on the Dust test set. Each execution succeeded, 3 to 10 seconds per ticket. Only labels and internal comments written.
+
+| Ticket | Modelled on | Severity | Area | Provider | Conf. | Route |
+|---|---|---|---|---|---|---|
+| IDAD-140 Time series delayed | IDAD-105 (Delay) | sev2 | delay | FACI | 0.80 | Tier 2 |
+| IDAD-141 Weights do not sum to 100% | IDAD-103 (Quality Issue) | sev2 | quality-issue | FACI | 0.75 | Tier 2, asks what looks wrong on FCI EMU 50 |
+| IDAD-142 Emerging Europe composition | IDAD-101 (Data request) | sev4 | data-request | FTSE | 0.85 | L1, no question asked |
+| IDAD-143 Cannot see my new tickets | IDAD-79 (Defect) | sev3 | defect | unknown | 0.50 | Tier 2 + needs-human-review |
+
+To tune: IDAD-143 should be sev2 (two users blocked). The repro pack of IDAD-140 mentions the [TEST] tag.

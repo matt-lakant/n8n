@@ -1,0 +1,356 @@
+{
+  "name": "Support triage 1 - Jira IDAD triage and escalation",
+  "nodes": [
+    {
+      "parameters": {
+        "events": [
+          "jira:issue_created"
+        ],
+        "additionalFields": {
+          "filter": "project = IDAD"
+        }
+      },
+      "id": "n1",
+      "name": "New IDAD ticket",
+      "type": "n8n-nodes-base.jiraTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "credentials": {
+        "jiraSoftwareCloudApi": {
+          "name": "Jira SW Cloud account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "key",
+              "type": "string",
+              "value": "={{ $json.issue.key }}"
+            },
+            {
+              "id": "a2",
+              "name": "summary",
+              "type": "string",
+              "value": "={{ $json.issue.fields.summary }}"
+            },
+            {
+              "id": "a3",
+              "name": "description",
+              "type": "string",
+              "value": "={{ $json.issue.fields.description || '(no description)' }}"
+            },
+            {
+              "id": "a4",
+              "name": "reporter",
+              "type": "string",
+              "value": "={{ $json.issue.fields.reporter?.displayName || 'unknown' }}"
+            },
+            {
+              "id": "a5",
+              "name": "baseUrl",
+              "type": "string",
+              "value": "={{ $json.issue.self.split('/rest/')[0] }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "n2",
+      "name": "Extract ticket fields",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Ticket {{ $json.key }}\nSummary: {{ $json.summary }}\nReporter: {{ $json.reporter }}\nDescription:\n{{ $json.description }}",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "message": "You are the triage engineer for the support queue of lakant.io, an index data aggregation platform. Clients receive index levels, constituents and weights from providers FACI, FTSE and SOLA (Solactive) through files, a REST API and an MCP server.\nFor each ticket, return only the structured fields.\nOperating rules (do not ask the customer about these):\n- The ticket date is the data date unless the customer gives another one.\n- A request for a history with no period means a one-month window.\n- Index weights must sum to 100% on every data date; any gap is a data defect.\n- Do not ask about other indices than the ones named.\nFields:\n- severity: sev1 = delivery down or wrong data sent to many clients; sev2 = one index wrong or late, no workaround; sev3 = degraded or workaround exists; sev4 = question, data request or coverage request.\n- area: delay, quality-issue, defect (application bug), data-request, coverage-request, how-to-question, other.\n- provider: FACI, FTSE, SOLA, several or unknown (read it from the index codes such as L-FACI-..., never guess).\n- escalate_tier2: true if engineering or data operations must investigate (late series, wrong values, application bug). false for how-to, data and coverage requests.\n- missing_info: what support must ask before work can start. Empty list if the rules above cover it.\n- draft_reply: the first reply to the customer, under 120 words, plain English, starts with a greeting, no promised dates, asks for missing_info if any.\n- repro_pack: for Tier 2 only: index codes, data date, expected vs actual, steps or checks done so far. Empty string if escalate_tier2 is false.\n- confidence: 0 to 1. Below 0.6 means a human must review before anything is sent."
+            }
+          ]
+        }
+      },
+      "id": "n3",
+      "name": "Triage ticket",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "claude-sonnet-5-5",
+          "mode": "list",
+          "cachedResultName": "Claude Sonnet 5.5"
+        },
+        "options": {
+          "temperature": 0
+        }
+      },
+      "id": "n4",
+      "name": "Claude",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.3,
+      "position": [
+        416,
+        224
+      ],
+      "credentials": {
+        "anthropicApi": {
+          "name": "Anthropic account"
+        }
+      },
+      "notes": "Attach your Anthropic credential; pick the current Sonnet model in the list"
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"severity\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"sev1\",\n        \"sev2\",\n        \"sev3\",\n        \"sev4\"\n      ]\n    },\n    \"area\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"delay\",\n        \"quality-issue\",\n        \"defect\",\n        \"data-request\",\n        \"coverage-request\",\n        \"how-to-question\",\n        \"other\"\n      ]\n    },\n    \"provider\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"FACI\",\n        \"FTSE\",\n        \"SOLA\",\n        \"several\",\n        \"unknown\"\n      ]\n    },\n    \"escalate_tier2\": {\n      \"type\": \"boolean\"\n    },\n    \"missing_info\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\"\n      }\n    },\n    \"draft_reply\": {\n      \"type\": \"string\"\n    },\n    \"repro_pack\": {\n      \"type\": \"string\"\n    },\n    \"confidence\": {\n      \"type\": \"number\"\n    }\n  },\n  \"required\": [\n    \"severity\",\n    \"area\",\n    \"provider\",\n    \"escalate_tier2\",\n    \"missing_info\",\n    \"draft_reply\",\n    \"repro_pack\",\n    \"confidence\"\n  ]\n}"
+      },
+      "id": "n5",
+      "name": "Triage schema",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.2,
+      "position": [
+        624,
+        224
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ $('Extract ticket fields').item.json.baseUrl }}/rest/api/2/issue/{{ $('Extract ticket fields').item.json.key }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "jiraSoftwareCloudApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ update: { labels: [ {add: 'triage-' + $json.output.severity}, {add: 'area-' + $json.output.area}, {add: 'provider-' + $json.output.provider}, {add: $json.output.confidence < 0.6 ? 'needs-human-review' : 'triaged-by-ai'} ].concat($json.output.escalate_tier2 ? [{add: 'tier2'}] : []) } }) }}",
+        "options": {}
+      },
+      "id": "n6",
+      "name": "Apply triage labels",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        768,
+        0
+      ],
+      "credentials": {
+        "jiraSoftwareCloudApi": {
+          "name": "Jira SW Cloud account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $('Triage ticket').item.json.output.escalate_tier2 }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "n7",
+      "name": "Escalate to Tier 2?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1008,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Extract ticket fields').item.json.baseUrl }}/rest/api/2/issue/{{ $('Extract ticket fields').item.json.key }}/comment",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "jiraSoftwareCloudApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ body: '[AI triage - internal] Escalated to Tier 2\\n\\nSeverity: ' + $('Triage ticket').item.json.output.severity + ' | Area: ' + $('Triage ticket').item.json.output.area + ' | Provider: ' + $('Triage ticket').item.json.output.provider + ' | Confidence: ' + $('Triage ticket').item.json.output.confidence + '\\n\\nRepro pack:\\n' + $('Triage ticket').item.json.output.repro_pack + '\\n\\nMissing info: ' + ($('Triage ticket').item.json.output.missing_info.join(', ') || 'none') + '\\n\\nDraft first reply:\\n' + $('Triage ticket').item.json.output.draft_reply, properties: [ { key: 'sd.public.comment', value: { internal: true } } ] }) }}",
+        "options": {}
+      },
+      "id": "n8",
+      "name": "Tier 2 handoff note",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1248,
+        -112
+      ],
+      "credentials": {
+        "jiraSoftwareCloudApi": {
+          "name": "Jira SW Cloud account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Extract ticket fields').item.json.baseUrl }}/rest/api/2/issue/{{ $('Extract ticket fields').item.json.key }}/comment",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "jiraSoftwareCloudApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ body: '[AI triage - internal] Handle in L1\\n\\nSeverity: ' + $('Triage ticket').item.json.output.severity + ' | Area: ' + $('Triage ticket').item.json.output.area + ' | Provider: ' + $('Triage ticket').item.json.output.provider + ' | Confidence: ' + $('Triage ticket').item.json.output.confidence + '\\n\\nMissing info: ' + ($('Triage ticket').item.json.output.missing_info.join(', ') || 'none') + '\\n\\nDraft first reply (review before sending):\\n' + $('Triage ticket').item.json.output.draft_reply, properties: [ { key: 'sd.public.comment', value: { internal: true } } ] }) }}",
+        "options": {}
+      },
+      "id": "n9",
+      "name": "Draft reply note",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1248,
+        128
+      ],
+      "credentials": {
+        "jiraSoftwareCloudApi": {
+          "name": "Jira SW Cloud account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## Workflow 1: triage and escalation\nNew ticket in the IDAD queue -> Claude classifies severity, area (Jira request types) and index provider, lists missing info, drafts the first reply.\n- All AI output lands as **internal** Jira comments and labels. Nothing goes to the customer without a human.\n- Confidence < 0.6 -> label `needs-human-review`.\n- Bugs and regressions -> label `tier2` + repro pack for Tier 2.\nTest data on a personal queue, not client traffic.",
+        "height": 260,
+        "width": 520
+      },
+      "id": "n10",
+      "name": "Read me",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -64,
+        -320
+      ]
+    }
+  ],
+  "connections": {
+    "New IDAD ticket": {
+      "main": [
+        [
+          {
+            "node": "Extract ticket fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract ticket fields": {
+      "main": [
+        [
+          {
+            "node": "Triage ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Triage ticket",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Triage schema": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Triage ticket",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Triage ticket": {
+      "main": [
+        [
+          {
+            "node": "Apply triage labels",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apply triage labels": {
+      "main": [
+        [
+          {
+            "node": "Escalate to Tier 2?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Escalate to Tier 2?": {
+      "main": [
+        [
+          {
+            "node": "Tier 2 handoff note",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Draft reply note",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
