@@ -1,0 +1,282 @@
+{
+  "name": "Support triage 2 - Proactive index data health check",
+  "nodes": [
+    {
+      "id": "p1",
+      "name": "Weekdays 08:31",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "31 8 * * 1-5"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "p2",
+      "name": "Delivery status (simulated)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// SIMULATED delivery-status feed. lakant.io is dormant, so this node stands in for\n// GET /deliveries/status on the lakant.io REST API. Swap it for an HTTP Request node later.\nconst today = $now.setZone('Europe/Paris').startOf('day');\nconst prevBizDay = d => { let x = d.minus({ days: 1 }); while (x.weekday > 5) x = x.minus({ days: 1 }); return x; };\nconst expected = prevBizDay(today);   // T-1 delivery: yesterday's data is due this morning\nconst late = prevBizDay(expected);\nconst iso = d => d.toISODate();\nconst feed = [\n  { code: 'L-FACI-FCIUSA500-UT', name: 'FCI USA 500 USD TR', provider: 'FACI', last_data_date: iso(expected), weight_sum: 100.0000, constituents: 500, expected_constituents: 500 },\n  { code: 'L-FACI-FCIEM800', name: 'FCI EMERGING 800', provider: 'FACI', last_data_date: iso(late), weight_sum: 100.0000, constituents: 800, expected_constituents: 800 },\n  { code: 'L-FACI-FCIEU300-UP', name: 'FCI EUROPE 300 EUR PR', provider: 'FACI', last_data_date: iso(expected), weight_sum: 100.0200, constituents: 300, expected_constituents: 300 },\n  { code: 'L-FTSE-ACALLEE', name: 'FTSE EMERGING EUROPE ALL CAP INDEX', provider: 'FTSE', last_data_date: iso(expected), weight_sum: 99.9999, constituents: 212, expected_constituents: 212 },\n  { code: 'L-SOLA-EURO50-EN', name: 'Euro 50 Index EUR NTR', provider: 'SOLA', last_data_date: iso(expected), weight_sum: 100.0000, constituents: 50, expected_constituents: 50 },\n];\nreturn feed.map(f => ({ json: { ...f, expected_data_date: iso(expected) } }));"
+      }
+    },
+    {
+      "id": "p3",
+      "name": "Run checks",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Three checks per index. One output item per failed check; no item means all clear.\nconst out = [];\nfor (const { json: f } of $input.all()) {\n  const issues = [];\n  if (f.last_data_date < f.expected_data_date)\n    issues.push({ check: 'late', requestTypeId: '20', summary: `[PROACTIVE] Time series delayed: ${f.name}`, detail: `Last data date ${f.last_data_date}, expected ${f.expected_data_date}.` });\n  if (Math.abs(f.weight_sum - 100) > 0.001)\n    issues.push({ check: 'weights', requestTypeId: '22', summary: `[PROACTIVE] Weights do not sum to 100%: ${f.name}`, detail: `Weight sum ${f.weight_sum.toFixed(4)}% on ${f.last_data_date}.` });\n  if (f.constituents !== f.expected_constituents)\n    issues.push({ check: 'constituents', requestTypeId: '22', summary: `[PROACTIVE] Constituent count mismatch: ${f.name}`, detail: `${f.constituents} constituents, expected ${f.expected_constituents}, on ${f.last_data_date}.` });\n  for (const i of issues)\n    out.push({ json: { ...f, ...i, dedupLabel: `proactive-${i.check}-${f.code.toLowerCase().replace(/[^a-z0-9]+/g, '-')}` } });\n}\nreturn out;"
+      }
+    },
+    {
+      "id": "p4",
+      "name": "Open ticket already?",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        672,
+        0
+      ],
+      "credentials": {
+        "jiraSoftwareCloudApi": {
+          "name": "Jira SW Cloud account"
+        }
+      },
+      "parameters": {
+        "method": "GET",
+        "url": "https://lakant.atlassian.net/rest/api/3/search/jql",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "jiraSoftwareCloudApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "jql",
+              "value": "=project = IDAD AND labels = \"{{ $json.dedupLabel }}\" AND statusCategory != Done"
+            },
+            {
+              "name": "fields",
+              "value": "key"
+            },
+            {
+              "name": "maxResults",
+              "value": "1"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "p5",
+      "name": "New issue?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        896,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "k1",
+              "leftValue": "={{ ($json.issues || []).length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "equals"
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "p6",
+      "name": "Open proactive ticket",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        -96
+      ],
+      "credentials": {
+        "jiraSoftwareCloudApi": {
+          "name": "Jira SW Cloud account"
+        }
+      },
+      "parameters": {
+        "method": "POST",
+        "url": "https://lakant.atlassian.net/rest/servicedeskapi/request",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "jiraSoftwareCloudApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ serviceDeskId: '1', requestTypeId: $('Run checks').item.json.requestTypeId, requestFieldValues: { summary: $('Run checks').item.json.summary, description: '#[' + $('Run checks').item.json.name + '](' + $('Run checks').item.json.code + ') ' + $('Run checks').item.json.detail + ' Detected by the proactive data check before any client report.' } }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "p7",
+      "name": "Tag for dedup",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1344,
+        -96
+      ],
+      "credentials": {
+        "jiraSoftwareCloudApi": {
+          "name": "Jira SW Cloud account"
+        }
+      },
+      "parameters": {
+        "method": "PUT",
+        "url": "=https://lakant.atlassian.net/rest/api/2/issue/{{ $json.issueKey }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "jiraSoftwareCloudApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ update: { labels: [ { add: 'proactive' }, { add: $('Run checks').item.json.dedupLabel } ] } }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "p8",
+      "name": "Already tracked",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1120,
+        96
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "p9",
+      "name": "Read me",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -64,
+        -352
+      ],
+      "parameters": {
+        "width": 560,
+        "height": 288,
+        "content": "## Workflow 2: proactive health check\nEvery weekday at 08:31 (Paris), check each index delivery before clients do: late series, weights not summing to 100%, constituent count.\n- A failed check opens an IDAD ticket labelled `proactive`; workflow 1 then triages it like any other ticket.\n- One open ticket per index and check (dedup label), so a problem that lasts several days is not reported twice.\n- **The delivery feed is simulated** (lakant.io is dormant): replace the Code node with a call to the delivery-status API.\nNot published: run it by hand for demos."
+      }
+    }
+  ],
+  "connections": {
+    "Weekdays 08:31": {
+      "main": [
+        [
+          {
+            "node": "Delivery status (simulated)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delivery status (simulated)": {
+      "main": [
+        [
+          {
+            "node": "Run checks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run checks": {
+      "main": [
+        [
+          {
+            "node": "Open ticket already?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Open ticket already?": {
+      "main": [
+        [
+          {
+            "node": "New issue?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New issue?": {
+      "main": [
+        [
+          {
+            "node": "Open proactive ticket",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Already tracked",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Open proactive ticket": {
+      "main": [
+        [
+          {
+            "node": "Tag for dedup",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Paris"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

@@ -12,3 +12,9 @@ Four [TEST] tickets created through the service desk API, modelled on the Dust t
 | IDAD-143 Cannot see my new tickets | IDAD-79 (Defect) | sev3 | defect | unknown | 0.50 | Tier 2 + needs-human-review |
 
 To tune: IDAD-143 should be sev2 (two users blocked). The repro pack of IDAD-140 mentions the [TEST] tag.
+
+## 2026-12-11: workflow 2, runs 1 and 2 (simulated feed, 5 indices)
+
+- Run 1: 2 of 5 indices failed a check. Opened IDAD-144 (late series, FCI EMERGING 800) and IDAD-145 (weights sum 100.02%, FCI EUROPE 300 EUR PR), both labelled `proactive` plus their dedup label.
+- Workflow 1 triaged both on creation: sev2, Tier 2, provider FACI, confidence 0.88 and 0.86, internal comments with a repro pack.
+- Run 2, 30 seconds later: the same 2 failures found the open tickets and went to "Already tracked". No duplicate opened.
